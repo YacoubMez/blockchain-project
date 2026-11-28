@@ -27,29 +27,29 @@ const rl = createInterface({
 
 function showHelp(): void {
     console.log(`
-========== BLOCKCHAIN CLI ==========
+        ========== BLOCKCHAIN CLI ==========
 
-Wallet commands:
-  wallet <name> <ecdsa|eddsa>    Create a wallet
-  wallets                        List wallets
+        Wallet commands:
+        wallet <name> <ecdsa|eddsa>    Create a wallet
+        wallets                        List wallets
 
-Transaction commands:
-  send <from> <to> <amount>      Create a transaction
-  pending                        Show pending transactions
+        Transaction commands:
+        send <from> <to> <amount>      Create a transaction
+        pending                        Show pending transactions
 
-Mining commands:
-  mine                           Mine pending transactions
+        Mining commands:
+        mine                           Mine pending transactions
 
-Blockchain commands:
-  chain                          Display blockchain
-  verify                         Verify blockchain integrity
+        Blockchain commands:
+        chain                          Display blockchain
+        verify                         Verify blockchain integrity
 
-Other:
-  help                           Show commands
-  exit                           Exit application
+        Other:
+        help                           Show commands
+        exit                           Exit application
 
-====================================
-`);
+        ====================================
+    `);
 }
 
 function showWallets(): void {
@@ -158,27 +158,27 @@ function showChain(): void {
                 ========== BLOCK ${index} ==========
 
                 Previous hash: ${block.previousHash}
-                Hash:          ${block.hash}
-                Merkle root:   ${block.merkleRoot}
-                Nonce:         ${block.nonce}
-                Transactions:  ${block.transactions.length}
-                Timestamp:     ${new Date(block.timestamp).toISOString()}
+                Hash: ${block.hash}
+                Merkle root: ${block.merkleRoot}
+                Nonce: ${block.nonce}
+                Transactions:${block.transactions.length}
+                Timestamp:${new Date(block.timestamp).toISOString()}
             `);
 
         block.transactions.forEach((tx, txIndex) => {
             console.log(`
                 Transaction ${txIndex + 1}
-                From: ${tx.from}
+                From:${tx.from}
                 To: ${tx.to}
-                Amount: ${tx.amount}
-                Scheme: ${tx.algorithm}
+                Amount:${tx.amount}
+                Scheme:${tx.algorithm}
             `);
         });
     });
 }
 
 async function main(): Promise<void> {
-    console.log("Welcome to the Blockchain CLI!");
+    console.log("Blockchain Simulation CLI");
 
     showHelp();
 
@@ -245,7 +245,7 @@ async function main(): Promise<void> {
                     break;
 
                 case "exit":
-                    console.log("Goodbye!");
+                    console.log("End Sumilation.");
                     rl.close();
                     return;
 

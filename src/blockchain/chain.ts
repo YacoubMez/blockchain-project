@@ -78,17 +78,12 @@ export class Chain {
 
         const block = new Block(selectedTransactions,this.getLatestBlock()!.hash);
 
-        console.log("Mining new block...");
-
         block.mine(this.difficulty);
 
         this.blocks.push(block);
 
         this.pendingTransactions.splice( 0,selectedTransactions.length);
 
-        console.log("Block added to blockchain!");
-        console.log("Transactions included:", selectedTransactions.length);
-        console.log("Remaining pending:", this.pendingTransactions.length);
     }
 
     isChainValid(): boolean {

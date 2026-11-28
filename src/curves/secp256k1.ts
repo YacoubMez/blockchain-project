@@ -44,20 +44,14 @@ function pointAdd(P: Point, Q: Point): Point {
         const numerator = 3n * P.x * P.x + a;
         const denominator = 2n * P.y;
 
-        lambda = mod(
-            numerator * modInverse(denominator, p),
-            p
-        );
+        lambda = mod(numerator * modInverse(denominator, p),p);
 
     } else {
 
         const numerator = Q.y - P.y;
         const denominator = Q.x - P.x;
 
-        lambda = mod(
-            numerator * modInverse(denominator, p),
-            p
-        );
+        lambda = mod(numerator * modInverse(denominator, p), p);
     }
 
     const x3 = mod(lambda * lambda - P.x - Q.x, p);
@@ -101,9 +95,8 @@ function generatePrivateKey(): bigint {
 }
 
 function generatePublicKey(privateKey: bigint): Point {
-    if (privateKey <= 0n || privateKey >= order) {
-        throw new Error("Invalid private key");
-    }
+    if (privateKey <= 0n || privateKey >= order) throw new Error("Invalid private key");
+    
 
     return scalarMultiply(privateKey, base_G);
 }

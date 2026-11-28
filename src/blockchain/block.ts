@@ -81,15 +81,10 @@ export class Block {
 
         const target = "0".repeat(difficulty);
 
-        // Keep changing the nonce until we find a valid hash
         while (!this.hash.startsWith(target)) {
             this.nonce++;
             this.hash = this.calculateHash();
         }
-
-        console.log("Block successfully mined!");
-        console.log("Hash:", this.hash);
-        console.log("Nonce:", this.nonce);
     }
 
 }

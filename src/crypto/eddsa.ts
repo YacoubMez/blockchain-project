@@ -1,26 +1,100 @@
-import { decodePoint, deriveSecretKey, encodePoint, encodeSignature, fromLittleEndian, generateChallenge, generateNonce, pointAdd, scalarMultiply } from "../curves/ed25519";
+import { createHash } from "crypto";
+import { pointAdd, scalarMultiply } from "../curves/ed25519";
 import { base_B, L } from "../curves/ed25519_parameter";
-import { Point } from "../curves/shared_utility";
+import { decodePoint_EDDSA, encodePoint_EDDSA, fromLittleEndian, Point, toLittleEndian } from "../curves/shared_utility";
 import { mod } from "../math/modular";
 
-function sign(seed: Buffer, message: Buffer): Buffer {
+
+function generateNonce(prefix: Buffer, message: Buffer): bigint {
+    const hash = createHash("sha512")
+        .update(prefix)
+        .update(message)
+        .digest();
+
+    const r = BigInt("0x" + Buffer.from(hash).reverse().toString("hex"));
+
+    return r % L;
+}
+
+function generateR(r: bigint): Point {
+    return scalarMultiply(r, base_B);
+}
+
+function generateChallenge(encodedR: Buffer,encodedA: Buffer, message: Buffer): bigint {
+    const hash = createHash("sha512")
+        .update(encodedR)
+        .update(encodedA)
+        .update(message)
+        .digest();
+
+    const k = BigInt("0x" + Buffer.from(hash).reverse().toString("hex"));
+
+    return k % L;
+}
+
+function generateS( r: bigint,k: bigint,a: bigint): bigint {
+    return mod(r + k * a, L);
+}
+
+function encodeSignature_EDDSA(R: Buffer, S: bigint): Buffer {
+    const encodedS = toLittleEndian(S, 32);
+
+    return Buffer.concat([R, encodedS]);
+}
+
+
+
+function deriveSecretKey(seed: Buffer): {scalar: bigint ; prefix: Buffer} {
+    if (seed.length !== 32) {
+        throw new Error("Ed25519 seed must be 32 bytes");
+    }
+
+    const h = createHash("sha512").update(seed).digest();
+
+    const a = Buffer.from(h.subarray(0, 32));
+
+    a[0]! &= 248;
+    a[31]! &= 63;
+    a[31]! |= 64;
+
+    const scalar = BigInt(
+        "0x" + Buffer.from(a).reverse().toString("hex")
+    );
+
+    const prefix = Buffer.from(h.subarray(32, 64));
+
+    return { scalar, prefix };
+}
+
+function generatePublicKey(a: bigint): Buffer {
+    const A = scalarMultiply(a, base_B);
+    return encodePoint_EDDSA(A);
+}
+
+
+// S = r + k * a mod L, where r is the nonce, k is the challenge, and a is the private scalar.
+
+
+function sign(seed: Buffer, message: Buffer) {
     const { scalar: a, prefix } = deriveSecretKey(seed);
 
 
     const A = scalarMultiply(a, base_B);
-    const encodedA = encodePoint(A);
+    const encodedA = encodePoint_EDDSA(A);
 
     const r = generateNonce(prefix, message);
 
     const R = scalarMultiply(r, base_B);
-    const encodedR = encodePoint(R);
+    const encodedR = encodePoint_EDDSA(R);
 
     const k = generateChallenge(encodedR, encodedA, message);
 
     const S = mod(r + k * a, L);
 
-    return encodeSignature(encodedR, S);
+    return {encodedR, S};
 }
+
+// SB = (r + k * a)B => SB = rB + K*aB => SB = R + K*PK where B is base_point , PK is public_key .
 
 function verify(publicKey: Buffer,message: Buffer,signature: Buffer): boolean {
 
@@ -35,8 +109,8 @@ function verify(publicKey: Buffer,message: Buffer,signature: Buffer): boolean {
     let R: Point;
 
     try {
-        A = decodePoint(publicKey);
-        R = decodePoint(encodedR);
+        A = decodePoint_EDDSA(publicKey);
+        R = decodePoint_EDDSA(encodedR);
     } catch {
         return false;
     }
@@ -51,10 +125,7 @@ function verify(publicKey: Buffer,message: Buffer,signature: Buffer): boolean {
 
     const left = scalarMultiply(S, base_B);
 
-    const right = pointAdd(
-        R,
-        scalarMultiply(k, A)
-    );
+    const right = pointAdd(R,scalarMultiply(k, A));
 
     return (
         left !== null &&
@@ -67,5 +138,12 @@ function verify(publicKey: Buffer,message: Buffer,signature: Buffer): boolean {
 
 export {
     sign,
-    verify
+    verify,
+    deriveSecretKey,
+    generatePublicKey,
+    generateNonce,
+    generateR,
+    generateChallenge,
+    generateS,
+    encodeSignature_EDDSA
 };

@@ -1,18 +1,19 @@
 
 import { randomBytes } from "node:crypto";
 import {
+    deriveSecretKey,
     sign as eddsaSign,
-    verify as eddsaVerify
+    verify as eddsaVerify,
+    encodeSignature_EDDSA
 } from "../crypto/eddsa";
 
 import {
-    deriveSecretKey,
     scalarMultiply,
-    encodePoint
 } from "../curves/ed25519";
 
 import { base_B } from "../curves/ed25519_parameter";
 import { CryptoProvider } from "./crypto_provider";
+import { encodePoint_EDDSA } from "../curves/shared_utility";
 
 export class EdDSAProvider implements CryptoProvider {
 
@@ -25,7 +26,7 @@ export class EdDSAProvider implements CryptoProvider {
 
         const publicPoint = scalarMultiply(scalar, base_B);
 
-        const publicKey = encodePoint(publicPoint);
+        const publicKey = encodePoint_EDDSA(publicPoint);
 
         return { privateKey, publicKey };
     }
@@ -35,22 +36,13 @@ export class EdDSAProvider implements CryptoProvider {
             throw new Error("Invalid EdDSA private key");
         }
 
-        return eddsaSign(
-            privateKey,
-            Buffer.from(message, "utf8")
-        );
+        const { encodedR, S } = eddsaSign(privateKey, Buffer.from(message, "utf8"));
+
+        return encodeSignature_EDDSA(encodedR, S);
     }
 
-    verify(
-        message: string,
-        signature: Buffer,
-        publicKey: Buffer
-    ): boolean {
-        return eddsaVerify(
-            publicKey,
-            Buffer.from(message, "utf8"),
-            signature
-        );
+    verify(message: string,signature: Buffer,publicKey: Buffer): boolean {
+        return eddsaVerify( publicKey, Buffer.from(message, "utf8"), signature);
     }
 }
 
