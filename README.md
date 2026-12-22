@@ -1,173 +1,250 @@
-# Étude théorique : courbes elliptiques, ECDSA, EdDSA, ECDLP
+# Blockchain with ECDSA and EdDSA signed transactions
 
-Synthèse pour l'étape (a) du projet. Chaque section renvoie au code correspondant.
+A mini-blockchain written in TypeScript where every transaction is signed with either **ECDSA (secp256k1)** or **EdDSA (Ed25519)**, and both schemes live side by side in the same chain.
 
----
+From this project we can understand how digital signatures work, so the cryptography is **implemented from scratch**: modular arithmetic, elliptic-curve point addition, scalar multiplication, key generation, signing and verification. Node's `crypto` module is only used for the SHA-256 / SHA-512 hash functions and for a secure random number generator. No elliptic-curve library is used.
 
-## 1. Structures algébriques utilisées
-
-**Groupe.** Un groupe (G, ·) est un ensemble muni d'une loi associative, avec un élément neutre et des inverses. Il est *abélien* si la loi est commutative. L'*ordre* de G est son nombre d'éléments ; l'ordre d'un élément g est le plus petit k > 0 tel que gᵏ = e.
-Théorème de Lagrange : l'ordre d'un sous-groupe divise l'ordre du groupe. Si l'ordre de G est premier, G est cyclique et tout élément non neutre l'engendre.
-
-**Anneau ℤ/nℤ et corps fini 𝔽ₚ.** Pour p premier, ℤ/pℤ = 𝔽ₚ est un corps : tout élément non nul est inversible.
-- Inverse : algorithme d'Euclide étendu, ou petit théorème de Fermat a⁻¹ = aᵖ⁻² mod p (`pow(a, -1, m)` en Python).
-- Carrés : a est un carré non nul ssi a^((p−1)/2) = 1 (critère d'Euler). Si p ≡ 3 (mod 4), une racine est a^((p+1)/4) (utilisé par `decompress` pour secp256k1). Si p ≡ 5 (mod 8) (Ed25519), on prend a^((p+3)/8) puis on corrige par √−1 = 2^((p−1)/4) (voir `recover_x`).
-
-**Les deux groupes qui nous intéressent.**
-- Les scalaires (clés privées, nonces) vivent dans ℤ/nℤ où n est l'ordre du point de base (n est premier, donc ℤ/nℤ est aussi un corps : s⁻¹ mod n existe).
-- Les points d'une courbe elliptique E(𝔽ₚ) forment un groupe abélien fini. Le point de base G engendre un sous-groupe cyclique d'ordre premier n. Le **cofacteur** est h = #E(𝔽ₚ) / n.
-
-**Théorème de Hasse.** |#E(𝔽ₚ) − (p + 1)| ≤ 2√p : l'ordre du groupe est proche de p.
+> Academic project for the **ARMO** module (M1 SSI), topic proposed by Dr Djamila Dahmani.
+> This is an educational implementation. **Do not use it to protect real keys or money** (see [Limitations](#limitations)).
 
 ---
 
-## 2. Les deux familles de courbes
+## Table of contents
 
-### 2.1 Weierstrass (secp256k1) : `ecdsa_scratch.py`
-
-Équation y² = x³ + ax + b sur 𝔽ₚ, avec 4a³ + 27b² ≠ 0 (courbe non singulière). Le point à l'infini 𝒪 est le neutre.
-
-Loi de groupe (points P = (x₁, y₁), Q = (x₂, y₂)) :
-- −P = (x₁, −y₁) ; P + (−P) = 𝒪.
-- Si P ≠ ±Q : λ = (y₂ − y₁)/(x₂ − x₁). Si P = Q : λ = (3x₁² + a)/(2y₁).
-- x₃ = λ² − x₁ − x₂ ; y₃ = λ(x₁ − x₃) − y₁.
-
-La formule a **des cas particuliers** (addition / doublement / points opposés / infini) : c'est le `if` de `Curve.add`. Ils compliquent l'implémentation en temps constant.
-
-**secp256k1** : p = 2²⁵⁶ − 2³² − 977, a = 0, b = 7, n ≈ 2²⁵⁶ (premier), h = 1.
-Propriété utile : j-invariant 0, donc endomorphisme efficace (méthode GLV) pour accélérer la multiplication scalaire.
-
-### 2.2 Edwards tordue (Ed25519) : `eddsa_scratch.py`
-
-Équation a·x² + y² = 1 + d·x²y², avec a = −1 et d = −121665/121666, sur p = 2²⁵⁵ − 19.
-- Neutre : (0, 1). Opposé de (x, y) : (−x, y).
-- Loi d'addition **unifiée** :
-  x₃ = (x₁y₂ + y₁x₂)/(1 + d·x₁x₂y₁y₂),  y₃ = (y₁y₂ − a·x₁x₂)/(1 − d·x₁x₂y₁y₂).
-- **Complète** quand a est un carré et d un non-carré dans 𝔽ₚ (Bernstein, Birkner, Joye, Lange, Peters 2008, thm 3.3, résultat admis ici) : les dénominateurs ne s'annulent jamais, donc la *même* formule marche pour l'addition, le doublement, le neutre et les points opposés, sans aucun `if`. Ici p ≡ 1 (mod 4) donc −1 est bien un carré, et d est un non-carré.
-- Coordonnées étendues (X : Y : Z : T), x = X/Z, y = Y/Z, XY = ZT : addition sans inversion (la seule inversion est faite à la fin, pour compresser).
-- Ordre du groupe : #E = 8·q avec q = 2²⁵² + 27742317777372353535851937790883648493 premier. **Cofacteur h = 8.**
-- Cette courbe est birationnellement équivalente à Curve25519 (forme de Montgomery, utilisée pour l'échange de clés X25519).
-
-### 2.3 Comparaison mathématique
-
-| | secp256k1 | Ed25519 |
-|---|---|---|
-| Forme | Weierstrass courte | Edwards tordue |
-| Équation | y² = x³ + 7 | −x² + y² = 1 + d·x²y² |
-| Corps 𝔽ₚ | p = 2²⁵⁶ − 2³² − 977 (p ≡ 3 mod 4) | p = 2²⁵⁵ − 19 (p ≡ 5 mod 8) |
-| Ordre du sous-groupe | n ≈ 2²⁵⁶ | q ≈ 2²⁵² |
-| Cofacteur | 1 | 8 |
-| Neutre | point à l'infini (hors courbe affine) | (0, 1), point normal |
-| Formule d'addition | avec cas particuliers | unifiée et complète |
-| Coordonnées rapides | jacobiennes | étendues |
-| Sécurité générique (rho) | ≈ 2¹²⁸ | ≈ 2¹²⁶ |
-| Clé publique | 33 o (compressée) | 32 o |
-| Signature | 64 o (r ‖ s) | 64 o (R ‖ S) |
-| Schéma | ECDSA | EdDSA (type Schnorr) |
-| Nonce | aléatoire ou RFC 6979 | déterministe H(prefix ‖ M) |
-| Hachage | SHA-256 | SHA-512 |
-| Vérification | 1 inversion mod n + 2 mult. scalaires | 2 mult. scalaires, aucune inversion mod q |
-| Malléabilité | oui : (r, s) ↔ (r, n−s) (corrigée par low-s) | S ≥ q refusé |
+1. [What the project does](#what-the-project-does)
+2. [Quick start](#quick-start)
+3. [Using the command-line app](#using-the-command-line-app)
+4. [Project structure](#project-structure)
+5. [How it works](#how-it-works)
+6. [Tests](#tests)
+7. [Limitations](#limitations)
+8. [References](#references)
 
 ---
 
-## 3. Le problème du logarithme discret (ECDLP) : `ecdlp.py`
+## What the project does
 
-**Définition.** Étant donnés G (d'ordre n) et Q = d·G, retrouver d ∈ [0, n). Dans un groupe additif, calculer d·G est facile (double-and-add, O(log d) opérations) ; l'inverse n'a pas d'algorithme sous-exponentiel connu pour les courbes bien choisies (contrairement à la factorisation ou au DLP dans 𝔽ₚ*, où existent des algorithmes de calcul d'indice).
+- Generates key pairs for two signature schemes: ECDSA on secp256k1 (the curve used by Bitcoin) and EdDSA on Ed25519 (RFC 8032).
+- Signs and verifies messages with both schemes, using only our own curve and field arithmetic.
+- Builds **transactions** (sender, receiver, amount, timestamp, public key, signature) that are signed by the sender's wallet.
+- Groups transactions into **blocks** with a Merkle root, and links blocks together by hash.
+- Mines blocks with a **proof of work** (the block hash must start with a number of zeros).
+- Validates the whole chain: hashes, links, Merkle roots, proof of work and every signature.
+- Lets an ECDSA user and an EdDSA user exchange transactions in the same network, through a simple interactive command-line interface.
 
-**Baby-Step Giant-Step (Shanks).** Soit m = ⌈√n⌉ et d = i·m + j (0 ≤ i, j < m). Alors Q − i·m·G = j·G.
-1. Baby steps : stocker (jG → j) pour j = 0 … m−1.
-2. Giant steps : calculer Q − i·(mG) pour i = 0, 1, … jusqu'à trouver une valeur dans la table.
-Complexité : O(√n) temps **et** O(√n) mémoire. Pour n ≈ 2²⁵⁶ : 2¹²⁸ points à stocker, irréaliste.
+## Quick start
 
-**Rho de Pollard.** On parcourt une marche pseudo-aléatoire Xₖ = aₖG + bₖQ (les coefficients sont mis à jour à chaque pas). Comme l'ensemble des points est fini, la suite boucle (paradoxe des anniversaires) : Xᵢ = Xⱼ avec (aᵢ, bᵢ) ≠ (aⱼ, bⱼ). Alors (aᵢ − aⱼ)G = (bⱼ − bᵢ)·d·G et
- d = (aᵢ − aⱼ)(bⱼ − bᵢ)⁻¹ mod n.
-Nombre de pas attendu ≈ √(πn/2) ≈ 1,25·√n, mémoire négligeable (détection de cycle de Floyd ou de Brent, ou points distingués pour paralléliser).
+### Requirements
 
-**Pohlig–Hellman.** Si n = ∏ pᵢ^eᵢ, le DLP se ramène à des DLP dans des sous-groupes d'ordre pᵢ : le coût est dominé par le plus grand facteur premier. D'où l'exigence que l'ordre de G soit **premier** (ou presque) : c'est le cas pour secp256k1 (h = 1) et pour le sous-groupe d'ordre q d'Ed25519.
+- [Node.js](https://nodejs.org/) 18 or newer (developed and tested with Node 22)
+- npm
 
-**Courbes à éviter.** Courbes anomales (#E = p, attaque de Smart en temps polynomial), courbes à petit degré de plongement (attaque MOV / Frey–Rück). Les deux courbes étudiées y échappent.
+### Install, build, run
 
-**Niveau de sécurité.** √(2²⁵⁶) = 2¹²⁸ opérations pour secp256k1, ≈ 2¹²⁶ pour Ed25519 (n ≈ 2²⁵²). Notre démonstration (`python3 ecdlp.py`) confirme la croissance en √n sur de petites courbes, puis extrapole : à ~10⁶ opérations/s, 2¹²⁸ opérations prennent ~10³² s.
+```bash
+git clone <url-of-this-repository>
+cd blockchain-project
 
----
+npm install        # installs TypeScript, Vitest and the Node typings
+npm run build      # compiles src/ to dist/
+npm start          # launches the interactive blockchain CLI
+```
 
-## 4. Preuves de correction
+### Available scripts
 
-### 4.1 ECDSA (fonctions `sign` et `verify`)
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Compiles the TypeScript sources in `src/` to JavaScript in `dist/` |
+| `npm start` | Runs the compiled app (`node dist/main.js`). Run `npm run build` first |
+| `npm run dev` | Recompiles automatically on every change (`tsc --watch`) |
+| `npm test` | Runs the test suite in watch mode |
+| `npm run test:run` | Runs the test suite once and exits |
 
-Paramètres : courbe, G d'ordre premier n, clé privée d ∈ [1, n−1], clé publique Q = dG, z = SHA-256(M) (entier).
+## Using the command-line app
 
-*Signature.* Choisir k ∈ [1, n−1] ; R = kG ; r = x(R) mod n ; s = k⁻¹(z + r·d) mod n. Refaire si r = 0 ou s = 0. La signature est (r, s).
+`npm start` opens a prompt. A typical session creates one wallet of each type, sends a transaction in each direction, mines a block and checks the chain:
 
-*Vérification.* Vérifier r, s ∈ [1, n−1]. Calculer w = s⁻¹ mod n, u₁ = z·w, u₂ = r·w (mod n), X = u₁G + u₂Q. Accepter ssi x(X) mod n = r.
+```text
+blockchain> wallet alice ecdsa
+Wallet 'alice' created successfully.
+Address: 3af742f2cf9d9068...1610666
+Algorithm: ECDSA
+blockchain> wallet bob eddsa
+Wallet 'bob' created successfully.
+Address: 8b5edc4199061...e609decc
+Algorithm: EdDSA
+blockchain> send alice bob 10
+Transaction accepted into pending pool
+blockchain> send bob alice 4.5
+Transaction accepted into pending pool
+blockchain> mine
+blockchain> chain
+Blockchain contains 2 blocks.
+== BLOCK 0 ==  Hash: 000c4ce9e37e...  Nonce: 954   Transactions: 0
+== BLOCK 1 ==  Hash: 000af929197d...  Nonce: 7812  Transactions: 2
+   Transaction 1  alice -> bob  10    Scheme: ECDSA
+   Transaction 2  bob -> alice  4.5   Scheme: EdDSA
+blockchain> verify
+Blockchain is valid.
+```
 
-**Théorème.** Une signature produite honnêtement est acceptée.
-*Preuve.* Comme nG = 𝒪, les scalaires se calculent modulo n. Alors
- X = u₁G + u₂Q = (z + r·d)·w·G = (z + r·d)·s⁻¹·G.
-Or s = k⁻¹(z + r·d), donc s⁻¹ = k·(z + r·d)⁻¹ (ce qui exige z + r·d ≢ 0, c'est-à-dire s ≠ 0). D'où
- X = (z + r·d)·k·(z + r·d)⁻¹·G = k·G = R,
-et x(X) mod n = x(R) mod n = r. ∎
+(Addresses, hashes and nonces will differ on every run. Output is shortened here.)
 
-**Malléabilité.** Si (r, s) est valide, alors (r, n − s) l'est aussi : w′ = −w, u₁′ = −u₁, u₂′ = −u₂, donc X′ = −X et x(X′) = x(X). Contre-mesure *low-s* : n'accepter que s ≤ n/2 (`verify(..., low_s=True)`).
+### Commands
 
-**Réutilisation du nonce.** Si deux messages (z₁, z₂) sont signés avec le même k, alors r est identique et s₁ − s₂ = k⁻¹(z₁ − z₂), donc k = (z₁ − z₂)(s₁ − s₂)⁻¹ puis d = (s₁·k − z₁)·r⁻¹ mod n. (Voir `attacks.py`.) **Nonce biaisé** : même quelques bits connus de k sur de nombreuses signatures suffisent (problème du nombre caché, résolu par réseaux / LLL).
+| Command | Description |
+| --- | --- |
+| `wallet <name> <ecdsa\|eddsa>` | Create a wallet that signs with the chosen scheme |
+| `wallets` | List the wallets and their addresses |
+| `send <from> <to> <amount>` | Create a signed transaction and put it in the pending pool |
+| `pending` | Show the transactions waiting to be mined |
+| `mine` | Mine a block with the pending transactions (3 per block at most) |
+| `chain` | Print every block and its transactions |
+| `verify` | Re-check the whole chain |
+| `help` | Show the command list |
+| `exit` | Quit |
 
-**Contrôles indispensables.** Vérifier que Q est sur la courbe (sinon attaque par courbe invalide) et que r, s sont dans [1, n−1].
+The mining difficulty is set to 3 (the hash must start with three `0` hex digits) in `src/main.ts`. Each extra digit makes mining 16 times slower on average, so values above 5 or 6 are painful.
 
-### 4.2 EdDSA / Ed25519 (fonctions `sign` et `verify`)
+## Project structure
 
-Paramètres : B point de base d'ordre q, clé secrète k (32 octets), H = SHA-512.
-- (h₀ ‖ h₁) = H(k). a = h₀ « clampé » : on met à 0 les 3 bits de poids faible et le bit 255, et à 1 le bit 254. A = aB.
-- *Signature de M.* r = H(h₁ ‖ M) mod q ; R = rB ; h = H(R ‖ A ‖ M) mod q ; S = (r + h·a) mod q. Signature = (R, S).
-- *Vérification.* Accepter ssi S·B = R + h·A.
+```text
+blockchain-project/
+├── package.json
+├── tsconfig.json
+├── src/
+│   ├── main.ts                      # interactive command-line application
+│   ├── math/
+│   │   └── modular.ts               # mod, modAdd/Sub/Mul, modPow, modInverse
+│   ├── curves/
+│   │   ├── secp256k1_parameter.ts   # p, a, b, base point G, order n
+│   │   ├── secp256k1.ts             # Weierstrass curve: add, scalar multiply, key generation
+│   │   ├── ed25519_parameter.ts     # p, d, base point B, order L, identity
+│   │   ├── ed25519.ts               # twisted Edwards curve: add, scalar multiply
+│   │   └── shared_utility.ts        # Point type, point encoding/decoding, little-endian helpers
+│   ├── crypto/
+│   │   ├── ecdsa.ts                 # ECDSA: hash, nonce, sign, verify
+│   │   └── eddsa.ts                 # EdDSA (RFC 8032): key derivation, sign, verify
+│   └── blockchain/
+│       ├── crypto_provider.ts       # interface shared by both signature schemes
+│       ├── ecdsa_provider.ts        # adapter: ECDSA behind the interface
+│       ├── eddsa_provider.ts        # adapter: EdDSA behind the interface
+│       ├── wallet.ts                # key pair + address
+│       ├── transaction.ts           # signed transaction
+│       ├── block.ts                 # Merkle root, block hash, proof of work
+│       └── chain.ts                 # transaction pool, mining, chain validation
+└── test/
+    ├── ecdsa.test.ts                # secp256k1 + ECDSA tests (15)
+    └── eddsa.test.ts                # Ed25519 + EdDSA tests (24)
+```
 
-**Théorème.** Une signature honnête est acceptée.
-*Preuve.* Comme qB = 𝒪, on peut calculer les scalaires modulo q :
- S·B = (r + h·a)·B = rB + h·(aB) = R + h·A. ∎
+The code is organised in layers, and each layer only uses the ones below it:
 
-**Variante avec cofacteur.** On vérifie 8·S·B = 8·R + 8·h·A. Elle est impliquée par l'équation précédente (on multiplie par 8), donc une signature honnête passe aussi, mais elle accepte *davantage* de signatures (celles dont R a une composante de torsion).
+```text
+main.ts (CLI)
+   │
+chain.ts / block.ts / transaction.ts / wallet.ts        blockchain
+   │
+crypto_provider.ts  ←  ecdsa_provider.ts, eddsa_provider.ts
+   │
+ecdsa.ts, eddsa.ts                                      signatures
+   │
+secp256k1.ts, ed25519.ts, shared_utility.ts             curves
+   │
+modular.ts                                              arithmetic
+```
 
-**Pourquoi le clampage.** Le bit de poids faible à 0 sur 3 bits rend a multiple de 8, donc A = aB reste dans le sous-groupe d'ordre q (la composante de torsion est annulée). Le bit 254 fixé donne un scalaire de longueur fixe, ce qui aide les implémentations en temps constant.
+## How it works
 
-**Pourquoi h = H(R ‖ A ‖ M).** Lier la signature à R, à la clé publique A et au message évite les attaques par substitution de clé et par recombinaison de signatures.
+### 1. Finite-field arithmetic (`math/modular.ts`)
 
-**Nonce déterministe.** r = H(h₁ ‖ M) dépend du message et d'un secret pseudo-aléatoire : deux messages différents donnent deux nonces différents, et le même message redonne la même signature. Aucun générateur aléatoire n'est requis à la signature.
+Everything happens modulo a large prime `p`. JavaScript's `%` operator can return negative values, so `mod` normalises the result to `[0, p-1]`. `modPow` uses exponentiation by squaring, and `modInverse` uses the extended Euclidean algorithm: it keeps the Bézout coefficients while running Euclid, and the last coefficient is the inverse. It throws if the inverse does not exist.
 
-### 4.3 Remarque sur les preuves de sécurité
-EdDSA est de type Schnorr : sa sécurité (infalsifiabilité sous attaque à messages choisis) se réduit au ECDLP dans le modèle de l'oracle aléatoire (lemme de bifurcation de Pointcheval–Stern). Pour ECDSA, les preuves sont plus délicates et reposent sur des hypothèses supplémentaires (modèle du groupe générique, Brown 2005).
+### 2. The two curves
 
----
+| | secp256k1 (ECDSA) | Ed25519 (EdDSA) |
+| --- | --- | --- |
+| Equation | `y² = x³ + 7` | `-x² + y² = 1 + d·x²·y²` |
+| Prime `p` | `2²⁵⁶ - 2³² - 977` | `2²⁵⁵ - 19` |
+| Group order of the base point | `n` (about 2²⁵⁶) | `L` (about 2²⁵²) |
+| Neutral element | point at infinity (`null`) | `(0, 1)` |
+| Addition | chord and tangent, 4 cases to handle | one unified formula for every pair of points |
 
-## 5. Fonctions de hachage et arbres de Merkle : `blockchain.py`
+Both curves implement **scalar multiplication** `k·P` with double-and-add: the scalar is read bit by bit, and the point is doubled at each step and added to the result when the bit is 1. This is what makes public keys: `Q = d·G`. Going back from `Q` to `d` is the discrete logarithm problem, which is what the security rests on.
 
-- **SHA-256 / SHA-512** : résistance aux préimages, aux secondes préimages et aux collisions (~2¹²⁸ opérations pour SHA-256). Elles servent à : chaîner les blocs (le hachage du bloc précédent est dans l'en-tête), la preuve de travail (hachage commençant par d zéros hexadécimaux, ~16ᵈ essais), la dérivation d'adresses et les nonces EdDSA.
-- **Arbre de Merkle** : chaque feuille est le hachage d'une transaction ; chaque noeud interne est H(gauche ‖ droite) ; la racine résume tout le bloc. Preuve d'appartenance d'une transaction en O(log n) hachages. Modifier une seule transaction change la racine, donc l'en-tête, donc la preuve de travail et tous les blocs suivants.
-- **Faiblesse connue** : si le nombre de feuilles est impair, on duplique la dernière ; ainsi [a, b, c] et [a, b, c, c] ont la même racine (CVE-2012-2459). Contre-mesure appliquée ici : un bloc contenant deux transactions identiques est rejeté (`apply_block`).
+### 3. ECDSA (`crypto/ecdsa.ts`)
 
----
+With private key `d`, public key `Q = d·G`, and `z` the SHA-256 hash of the message:
 
-## 6. Correspondance théorie / code
+- **Sign:** pick a random nonce `k`, compute `R = k·G`, `r = x(R) mod n`, then `s = k⁻¹ (z + r·d) mod n`. The signature is `(r, s)`.
+- **Verify:** compute `w = s⁻¹`, `u₁ = z·w`, `u₂ = r·w`, then `X = u₁·G + u₂·Q`. The signature is valid if `x(X) mod n = r`.
 
-| Notion | Code |
-|---|---|
-| Inverse modulaire, racine carrée | `inv`, `decompress`, `recover_x` |
-| Loi de groupe Weierstrass | `Curve.add` |
-| Loi d'addition d'Edwards | `eddsa_scratch.point_add` |
-| Double-and-add / échelle de Montgomery | `Curve.mul`, `Curve.mul_ladder`, `point_mul` |
-| Nonce RFC 6979 | `rfc6979_k` |
-| ECDSA / EdDSA | `ecdsa_scratch.sign/verify`, `eddsa_scratch.sign/verify` |
-| Cofacteur, torsion, vérification stricte | `torsion_points`, `is_small_order`, `in_prime_subgroup`, `verify(strict=...)` |
-| BSGS, rho de Pollard | `ecdlp.bsgs`, `ecdlp.pollard_rho` |
-| Attaques sur ECDSA | `attacks.py` |
-| Attaques / défauts EdDSA, canaux auxiliaires | `eddsa_security.py` |
-| Merkle, PoW, validation | `blockchain.py`, `test_chain.py` |
+Why it works: `u₁·G + u₂·Q = (z + r·d)·s⁻¹·G = k·G = R`.
 
-## 7. Références
-- RFC 8032, *Edwards-Curve Digital Signature Algorithm (EdDSA)*.
-- RFC 6979, *Deterministic Usage of DSA and ECDSA*.
-- SEC 2, *Recommended Elliptic Curve Domain Parameters* (secp256k1).
-- Bernstein, Duif, Lange, Schwabe, Yang, *High-speed high-security signatures* (Ed25519, 2011).
-- Bernstein, Birkner, Joye, Lange, Peters, *Twisted Edwards Curves* (2008).
-- Chalkias, Garillot, Nikolaenko, *Taming the many EdDSAs* (2020) : divergences entre vérificateurs.
-- Howgrave-Graham, Smart, *Lattice attacks on digital signature schemes* (2001).
+The verifier also rejects bad inputs: wrong lengths, `r` or `s` outside `[1, n-1]`, and public keys that are not on the curve.
+
+### 4. EdDSA (`crypto/eddsa.ts`)
+
+Follows RFC 8032 for Ed25519:
+
+- **Keys:** the private key is a 32-byte seed. `SHA-512(seed)` is split in two halves. The first half is "clamped" (bits cleared and set) to give the secret scalar `a`. The second half is a `prefix` used to derive nonces. The public key is `A = a·B`, encoded on 32 bytes.
+- **Sign:** `r = SHA-512(prefix ‖ M) mod L`, `R = r·B`, `k = SHA-512(R ‖ A ‖ M) mod L`, `S = (r + k·a) mod L`. The signature is `R ‖ S` (64 bytes).
+- **Verify:** check that `S < L` and that `S·B = R + k·A`.
+
+Unlike ECDSA, the nonce is **deterministic** (derived from the secret prefix and the message), so a bad random number generator cannot make the signer reuse a nonce.
+
+### 5. Wallets and transactions
+
+A **wallet** holds a key pair and exposes an address, which is `SHA-256(algorithm ‖ publicKey)`. A **transaction** contains `from`, `to`, `amount`, `timestamp`, `algorithm` and `publicKey`. The signed message is the JSON of these fields, so changing any of them breaks the signature. The chain checks two things on every transaction: the address matches the public key, and the signature is valid for that key.
+
+The `CryptoProvider` interface (`algorithm`, `generateKeys`, `sign`, `verify`) hides the differences between the two schemes. The chain looks up the right provider from the transaction's `algorithm` field, which is how ECDSA and EdDSA transactions can sit in the same block.
+
+### 6. Blocks, Merkle tree and proof of work
+
+- The **Merkle root** summarises a block's transactions. Each leaf is `SHA-256(message ‖ signature)`; each parent is the hash of its two children; if a level has an odd number of nodes, the last one is duplicated.
+- The **block hash** is `SHA-256` of the header `{timestamp, previousHash, merkleRoot, nonce}`.
+- **Mining** increments the nonce until the hash starts with `difficulty` zeros. The expected number of attempts is `16^difficulty`.
+- **`isChainValid()`** goes through all blocks and checks: stored hash equals recomputed hash, proof of work, link to the previous block, Merkle root, and every transaction (address and signature).
+
+Tampering with a transaction therefore breaks the signature, the Merkle root or the block hash, and fixing those would force redoing the proof of work of that block and all the blocks after it.
+
+## Tests
+
+```bash
+npm run test:run
+```
+
+39 tests with [Vitest](https://vitest.dev/):
+
+- **`ecdsa.test.ts` (15):** private key bounds (0, 1, n-1, n), `n·G` is the point at infinity, valid signatures verify, and rejection of a modified message, a modified signature, `r = 0`, `s = n` and a wrong public key.
+- **`eddsa.test.ts` (24):** the base point is on the curve, `L·B` is the identity, point encode/decode round trip and invalid encodings, key derivation (seed length, determinism), each step of the signature formula (`r`, `R`, `k`, `S` and their ranges), and sign / verify with a modified message.
+
+The tests cover the cryptographic layer. There are not yet any tests for blocks and chains, nor test vectors from the RFCs. Adding them is the obvious next step.
+
+## Limitations
+
+This project favours readability over speed and hardening. Known limits:
+
+- **Slow on purpose.** Points use affine coordinates, so every addition needs a modular inversion (two for Ed25519). On a laptop-class CPU, one scalar multiplication takes roughly 10 ms on secp256k1 and 20 ms on Ed25519, which is orders of magnitude slower than a library such as OpenSSL. Because of the extra inversion, Ed25519 is the slower of the two here, the opposite of what production libraries show.
+- **Not constant-time.** Double-and-add and JavaScript `BigInt` take a time that depends on the secret scalar, so this code is exposed to timing attacks.
+- **Random ECDSA nonce.** `k` comes from `randomBytes`, not from the deterministic RFC 6979 construction. If the same `k` is ever used for two signatures with the same key, the private key can be computed from them.
+- **No low-`s` rule.** For ECDSA, `(r, s)` and `(r, n - s)` are both valid for the same message (signature malleability).
+- **No replay protection.** There is no account nonce, so a valid transaction can be submitted again.
+- **EdDSA verification** uses the unmultiplied equation `S·B = R + k·A`, which RFC 8032 allows, but it does not multiply by the cofactor 8.
+- **Simplified blockchain.** One node in memory, no network, no balances or double-spend checks, no persistence, fixed difficulty, amounts stored as JavaScript numbers.
+- **Merkle tree** duplicates the last node when a level is odd, which means `[t1, t2, t3]` and `[t1, t2, t3, t3]` give the same root (a known quirk shared with early Bitcoin).
+
+## References
+
+- [RFC 8032: Edwards-Curve Digital Signature Algorithm (EdDSA)](https://www.rfc-editor.org/rfc/rfc8032)
+- [RFC 6979: Deterministic Usage of DSA and ECDSA](https://www.rfc-editor.org/rfc/rfc6979)
+- [SEC 2: Recommended Elliptic Curve Domain Parameters](https://www.secg.org/sec2-v2.pdf) (secp256k1)
+- D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang, *High-speed high-security signatures*, 2012 (Ed25519)
+- S. Nakamoto, *Bitcoin: A Peer-to-Peer Electronic Cash System*, 2008
+
+## Author
+
+
+## License
+
+ISC, as declared in `package.json`. Add a `LICENSE` file if you want the license to be visible on GitHub.
