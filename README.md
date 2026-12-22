@@ -242,9 +242,3 @@ This project favours readability over speed and hardening. Known limits:
 - D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang, *High-speed high-security signatures*, 2012 (Ed25519)
 - S. Nakamoto, *Bitcoin: A Peer-to-Peer Electronic Cash System*, 2008
 
-## Author
-
-
-## License
-
-ISC, as declared in `package.json`. Add a `LICENSE` file if you want the license to be visible on GitHub.
