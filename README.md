@@ -42,7 +42,7 @@ From this project we can understand how digital signatures work, so the cryptogr
 ### Install, build, run
 
 ```bash
-git clone <url-of-this-repository>
+git clone [<url-of-this-repository>](https://github.com/YacoubMez/blockchain-project.git)
 cd blockchain-project
 
 npm install        # installs TypeScript, Vitest and the Node typings
