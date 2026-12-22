@@ -1,8 +1,8 @@
 # Blockchain with ECDSA and EdDSA signed transactions
 
-A mini-blockchain written in TypeScript where every transaction is signed with either **ECDSA (secp256k1)** or **EdDSA (Ed25519)**, and both schemes live side by side in the same chain.
+A small blockchain written in TypeScript where every transaction is signed with either **ECDSA (secp256k1)** or **EdDSA (Ed25519)**, and both schemes live side by side in the same chain.
 
-From this project we can understand how digital signatures work, so the cryptography is **implemented from scratch**: modular arithmetic, elliptic-curve point addition, scalar multiplication, key generation, signing and verification. Node's `crypto` module is only used for the SHA-256 / SHA-512 hash functions and for a secure random number generator. No elliptic-curve library is used.
+The point of the project is to understand how digital signatures actually work, so the cryptography is **implemented from scratch**: modular arithmetic, elliptic-curve point addition, scalar multiplication, key generation, signing and verification. Node's `crypto` module is only used for the SHA-256 / SHA-512 hash functions and for a secure random number generator. No elliptic-curve library is used.
 
 > Academic project for the **ARMO** module (M1 SSI), topic proposed by Dr Djamila Dahmani.
 > This is an educational implementation. **Do not use it to protect real keys or money** (see [Limitations](#limitations)).
@@ -42,7 +42,7 @@ From this project we can understand how digital signatures work, so the cryptogr
 ### Install, build, run
 
 ```bash
-git clone https://github.com/YacoubMez/blockchain-project.git
+git clone <url-of-this-repository>
 cd blockchain-project
 
 npm install        # installs TypeScript, Vitest and the Node typings
@@ -123,7 +123,8 @@ blockchain-project/
 │   │   ├── ed25519.ts               # twisted Edwards curve: add, scalar multiply
 │   │   └── shared_utility.ts        # Point type, point encoding/decoding, little-endian helpers
 │   ├── crypto/
-│   │   ├── ecdsa.ts                 # ECDSA: hash, nonce, sign, verify
+│   │   ├── ecdsa.ts                 # ECDSA: hash, sign, verify
+│   │   ├── rfc6979.ts               # deterministic nonce generation (RFC 6979)
 │   │   └── eddsa.ts                 # EdDSA (RFC 8032): key derivation, sign, verify
 │   └── blockchain/
 │       ├── crypto_provider.ts       # interface shared by both signature schemes
@@ -135,7 +136,9 @@ blockchain-project/
 │       └── chain.ts                 # transaction pool, mining, chain validation
 └── test/
     ├── ecdsa.test.ts                # secp256k1 + ECDSA tests (15)
-    └── eddsa.test.ts                # Ed25519 + EdDSA tests (24)
+    ├── eddsa.test.ts                # Ed25519 + EdDSA tests (24)
+    ├── rfc8032.test.ts              # official RFC 8032 test vectors (20)
+    └── rfc6979.test.ts              # RFC 6979 nonce vectors + deterministic ECDSA (9)
 ```
 
 The code is organised in layers, and each layer only uses the ones below it:
@@ -176,10 +179,12 @@ Both curves implement **scalar multiplication** `k·P` with double-and-add: the 
 
 With private key `d`, public key `Q = d·G`, and `z` the SHA-256 hash of the message:
 
-- **Sign:** pick a random nonce `k`, compute `R = k·G`, `r = x(R) mod n`, then `s = k⁻¹ (z + r·d) mod n`. The signature is `(r, s)`.
+- **Sign:** derive a nonce `k` (deterministic, RFC 6979, see below), compute `R = k·G`, `r = x(R) mod n`, then `s = k⁻¹ (z + r·d) mod n`. The signature is `(r, s)`.
 - **Verify:** compute `w = s⁻¹`, `u₁ = z·w`, `u₂ = r·w`, then `X = u₁·G + u₂·Q`. The signature is valid if `x(X) mod n = r`.
 
 Why it works: `u₁·G + u₂·Q = (z + r·d)·s⁻¹·G = k·G = R`.
+
+**The nonce.** `k` must be unique and unpredictable for every signature: if the same `k` is used twice with the same key, the private key can be computed from the two signatures. To avoid depending on a random number generator, `k` is derived with the deterministic construction of RFC 6979 (`crypto/rfc6979.ts`): an HMAC-SHA-256 generator seeded with the private key and the message hash. The same key and message always give the same signature, and different messages give unrelated nonces.
 
 The verifier also rejects bad inputs: wrong lengths, `r` or `s` outside `[1, n-1]`, and public keys that are not on the curve.
 
@@ -214,12 +219,15 @@ Tampering with a transaction therefore breaks the signature, the Merkle root or 
 npm run test:run
 ```
 
-39 tests with [Vitest](https://vitest.dev/):
+68 tests with [Vitest](https://vitest.dev/):
 
 - **`ecdsa.test.ts` (15):** private key bounds (0, 1, n-1, n), `n·G` is the point at infinity, valid signatures verify, and rejection of a modified message, a modified signature, `r = 0`, `s = n` and a wrong public key.
 - **`eddsa.test.ts` (24):** the base point is on the curve, `L·B` is the identity, point encode/decode round trip and invalid encodings, key derivation (seed length, determinism), each step of the signature formula (`r`, `R`, `k`, `S` and their ranges), and sign / verify with a modified message.
 
-The tests cover the cryptographic layer. There are not yet any tests for blocks and chains, nor test vectors from the RFCs. Adding them is the obvious next step.
+- **`rfc8032.test.ts` (20):** the official RFC 8032 section 7.1 vectors (TEST 1, 2, 3 and SHA(abc)): public key derived from the secret key, exact signature, and verification, plus rejection of altered signatures.
+- **`rfc6979.test.ts` (9):** the nonce vectors of RFC 6979 Appendix A.2.5 ("sample" and "test"), then deterministic ECDSA on secp256k1: same message gives the same signature, different messages give different `r`, signatures verify, and `r` matches the RFC 6979 nonce. The RFC appendix has no secp256k1 vectors, but the nonce derivation only depends on the group order, so the P-256 vectors validate the algorithm.
+
+The tests cover the cryptographic layer. There are not yet any tests for blocks and chains.
 
 ## Limitations
 
@@ -227,7 +235,7 @@ This project favours readability over speed and hardening. Known limits:
 
 - **Slow on purpose.** Points use affine coordinates, so every addition needs a modular inversion (two for Ed25519). On a laptop-class CPU, one scalar multiplication takes roughly 10 ms on secp256k1 and 20 ms on Ed25519, which is orders of magnitude slower than a library such as OpenSSL. Because of the extra inversion, Ed25519 is the slower of the two here, the opposite of what production libraries show.
 - **Not constant-time.** Double-and-add and JavaScript `BigInt` take a time that depends on the secret scalar, so this code is exposed to timing attacks.
-- **Random ECDSA nonce.** `k` comes from `randomBytes`, not from the deterministic RFC 6979 construction. If the same `k` is ever used for two signatures with the same key, the private key can be computed from them.
+- **Deterministic nonce, but not constant-time.** `k` follows RFC 6979, so nonce reuse cannot come from a faulty random generator. A deterministic nonce does not hide the timing leak above, and identical (key, message) pairs always give identical signatures.
 - **No low-`s` rule.** For ECDSA, `(r, s)` and `(r, n - s)` are both valid for the same message (signature malleability).
 - **No replay protection.** There is no account nonce, so a valid transaction can be submitted again.
 - **EdDSA verification** uses the unmultiplied equation `S·B = R + k·A`, which RFC 8032 allows, but it does not multiply by the cofactor 8.
@@ -241,4 +249,5 @@ This project favours readability over speed and hardening. Known limits:
 - [SEC 2: Recommended Elliptic Curve Domain Parameters](https://www.secg.org/sec2-v2.pdf) (secp256k1)
 - D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang, *High-speed high-security signatures*, 2012 (Ed25519)
 - S. Nakamoto, *Bitcoin: A Peer-to-Peer Electronic Cash System*, 2008
+
 
