@@ -4,6 +4,7 @@ import { base_G, order, Point } from "../curves/secp256k1_parameter";
 import { mod, modInverse } from "../math/modular";
 import { isOnCurve, pointAdd, scalarMultiply } from "../curves/secp256k1";
 import { decodePublicKeyPoint_ECDSA } from "../curves/shared_utility";
+import { generateNonceRFC6979 } from "./rfc6979";
 
 type Signature = {
     r: bigint;
@@ -63,7 +64,11 @@ function sign(message: string, privateKey: bigint) {
 
     const z = hashMessage(message);
 
-    const k = generateNonce(order);
+    const k = generateNonceRFC6979(
+        order,
+        privateKey,
+        createHash("sha256").update(message).digest()
+    );
 
     const R = scalarMultiply(k, base_G);
 

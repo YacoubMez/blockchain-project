@@ -22,6 +22,7 @@ export class Chain {
         }
 
         const genesisBlock = new Block([],"0".repeat(64));
+        genesisBlock.mine(this.difficulty);
 
         this.blocks.push(genesisBlock);
     }

@@ -1,0 +1,72 @@
+import { createHmac } from "node:crypto";
+function bits2int(b: Buffer, qlen: number): bigint {
+    let value = b.length === 0 ? 0n : BigInt("0x" + b.toString("hex"));
+    const blen = b.length * 8;
+
+    if (blen > qlen) {
+        value >>= BigInt(blen - qlen);
+    }
+
+    return value;
+}
+
+
+function int2octets(x: bigint, rlen: number): Buffer {
+    return Buffer.from(x.toString(16).padStart(rlen * 2, "0"), "hex");
+}
+
+
+function bits2octets(b: Buffer, q: bigint, qlen: number, rlen: number): Buffer {
+    const z1 = bits2int(b, qlen);
+    const z2 = z1 % q;
+
+    return int2octets(z2, rlen);
+}
+
+/**
+ * @param q  order of the base point
+ * @param x  private key, in [1, q-1]
+ * @param h1 hash of the message (here SHA-256(message), 32 bytes)
+ * @returns  nonce k in [1, q-1]
+ */
+function generateNonceRFC6979(q: bigint, x: bigint, h1: Buffer): bigint {
+    const qlen = q.toString(2).length;
+    const rlen = Math.ceil(qlen / 8);
+
+    const xOctets = int2octets(x, rlen);
+    const hOctets = bits2octets(h1, q, qlen, rlen);
+
+    const hmac = (key: Buffer, ...parts: Buffer[]): Buffer =>
+        createHmac("sha256", key).update(Buffer.concat(parts)).digest();
+
+    
+    let V: Buffer = Buffer.alloc(32, 0x01);
+    let K: Buffer = Buffer.alloc(32, 0x00);
+
+    
+    K = hmac(K, V, Buffer.from([0x00]), xOctets, hOctets);
+    V = hmac(K, V);
+    K = hmac(K, V, Buffer.from([0x01]), xOctets, hOctets);
+    V = hmac(K, V);
+
+    
+    for (;;) {
+        let T: Buffer = Buffer.alloc(0);
+
+        while (T.length * 8 < qlen) {
+            V = hmac(K, V);
+            T = Buffer.concat([T, V]);
+        }
+
+        const k = bits2int(T, qlen);
+
+        if (k >= 1n && k < q) {
+            return k;
+        }
+
+        K = hmac(K, V, Buffer.from([0x00]));
+        V = hmac(K, V);
+    }
+}
+
+export { generateNonceRFC6979 };
