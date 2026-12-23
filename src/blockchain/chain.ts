@@ -16,12 +16,15 @@ export class Chain {
     constructor(providers: CryptoProvider[],difficulty: number = 3) {
         this.providers = new Map();
         this.difficulty = difficulty;
+        
 
         for (const provider of providers) {
             this.providers.set(provider.algorithm, provider);
         }
 
         const genesisBlock = new Block([],"0".repeat(64));
+        genesisBlock.mine(this.difficulty);
+        
 
         this.blocks.push(genesisBlock);
     }
