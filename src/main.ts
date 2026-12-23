@@ -116,7 +116,8 @@ function sendTransaction(
     const transaction = new Transaction(
         sender,
         receiver.address,
-        amount
+        amount,
+        chain.getNextNonce(sender.address)
     );
 
     const accepted = chain.addTransaction(transaction);
@@ -144,6 +145,7 @@ function showPendingTransactions(): void {
             From:${tx.from}
             To:${tx.to}
             Amount:${tx.amount}
+            Nonce:${tx.nonce}
             Algorithm:${tx.algorithm}
             Signature:${tx.signature.toString("hex").slice(0, 24)}
         `);

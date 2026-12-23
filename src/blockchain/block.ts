@@ -33,8 +33,11 @@ export class Block {
                 .digest("hex");
         }
 
+        // Domain separation (as in RFC 6962): a leaf is hashed with the prefix 0x00 and an
+        // inner node with the prefix 0x01, so an inner node can never be passed off as a leaf.
         let hashes = this.transactions.map(transaction =>
             createHash("sha256")
+                .update(Buffer.from([0x00]))
                 .update(transaction.getMessage())
                 .update(transaction.signature)
                 .digest("hex")
@@ -44,11 +47,20 @@ export class Block {
             const nextLevel: string[] = [];
 
             for (let i = 0; i < hashes.length; i += 2) {
-                const left = hashes[i];
-                const right = hashes[i + 1] ?? left;
+                const left = hashes[i]!;
+                const right = hashes[i + 1];
+
+                if (right === undefined) {
+                    // Odd node: carried up unchanged. It is NOT duplicated, otherwise
+                    // [t1, t2, t3] and [t1, t2, t3, t3] would have the same Merkle root.
+                    nextLevel.push(left);
+                    continue;
+                }
 
                 const combinedHash = createHash("sha256")
-                    .update(left! + right!)
+                    .update(Buffer.from([0x01]))
+                    .update(Buffer.from(left, "hex"))
+                    .update(Buffer.from(right, "hex"))
                     .digest("hex");
 
                 nextLevel.push(combinedHash);

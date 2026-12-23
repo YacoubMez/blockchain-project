@@ -50,9 +50,36 @@ export class Chain {
         );
     }
 
+    /**
+     * Nonce that the next transaction of `address` must carry: the number of its
+     * transactions already in a block plus those waiting in the pending pool.
+     */
+    getNextNonce(address: string): number {
+        let count = 0;
+
+        for (const block of this.blocks) {
+            for (const transaction of block.transactions) {
+                if (transaction.from === address) count++;
+            }
+        }
+
+        for (const transaction of this.pendingTransactions) {
+            if (transaction.from === address) count++;
+        }
+
+        return count;
+    }
+
     addTransaction(transaction: Transaction): boolean {
         if (!this.verifyTransaction(transaction)) {
             console.log("Invalid transaction");
+            return false;
+        }
+
+        // Replay protection: a transaction that was already accepted (or is out of order)
+        // carries an old nonce and is refused.
+        if (transaction.nonce !== this.getNextNonce(transaction.from)) {
+            console.log("Invalid transaction nonce (replay or out of order)");
             return false;
         }
 
@@ -88,6 +115,9 @@ export class Chain {
     }
 
     isChainValid(): boolean {
+        // nonce expected next for each sender, rebuilt while walking the chain
+        const expectedNonce = new Map<string, number>();
+
         for (let i = 0; i < this.blocks.length; i++) {
             const currentBlock = this.blocks[i];
 
@@ -117,7 +147,10 @@ export class Chain {
 
             for (const transaction of currentBlock!.transactions) {
                 if (!this.verifyTransaction(transaction)) return false;
-                
+
+                const expected = expectedNonce.get(transaction.from) ?? 0;
+                if (transaction.nonce !== expected) return false;
+                expectedNonce.set(transaction.from, expected + 1);
             }
         }
 

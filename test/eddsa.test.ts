@@ -25,9 +25,12 @@ import {
     verify
 } from "../src/crypto/eddsa";
 import { decodePoint_EDDSA, encodePoint_EDDSA } from "../src/curves/shared_utility";
+import { toLittleEndian } from "../src/curves/shared_utility";
+import { randomBytes } from "node:crypto";
 
 
-function toLittleEndian(value: bigint, length: number): Buffer {
+
+/*function toLittleEndian(value: bigint, length: number): Buffer {
     const result = Buffer.alloc(length);
 
     for (let i = 0; i < length; i++) {
@@ -36,7 +39,7 @@ function toLittleEndian(value: bigint, length: number): Buffer {
     }
 
     return result;
-}
+}*/
 
 
 describe("Ed25519 curve tests", () => {
@@ -264,4 +267,65 @@ describe("Ed25519 signature tests", () => {
         ).toBe(false);
     });
 
+});
+
+
+const zeroSig = (encodedR: Buffer): Buffer => Buffer.concat([encodedR, Buffer.alloc(32)]);
+
+describe("Ed25519 verification: small-order public keys", () => {
+    const message = Buffer.from("any message at all");
+
+    const identity = toLittleEndian(1n, 32);                   // (0, 1), order 1
+    const orderTwo = toLittleEndian(p - 1n, 32);               // (0, -1), order 2
+    const orderFourA = Buffer.alloc(32);                       // y = 0, x = +sqrt(-1), order 4
+    const orderFourB = Buffer.from(orderFourA);
+    orderFourB[31]! |= 0x80;                                   // y = 0, other sign of x
+
+    const cases: [string, Buffer][] = [
+        ["identity (order 1)", identity],
+        ["(0, -1) (order 2)", orderTwo],
+        ["y = 0, x even (order 4)", orderFourA],
+        ["y = 0, x odd (order 4)", orderFourB]
+    ];
+
+    for (const [name, A] of cases) {
+        it(`rejects ${name} as public key, with R = identity and S = 0`, () => {
+            expect(verify(A, message, zeroSig(identity))).toBe(false);
+        });
+    }
+});
+
+describe("Ed25519 verification with the cofactored equation", () => {
+    it("still accepts honest signatures", () => {
+        for (let i = 0; i < 5; i++) {
+            const seed = randomBytes(32);
+            const { scalar } = deriveSecretKey(seed);
+            const A = generatePublicKey(scalar);
+            const m = Buffer.from("message " + i);
+            const { encodedR, S } = sign(seed, m);
+
+            expect(verify(A, m, encodeSignature_EDDSA(encodedR, S))).toBe(true);
+        }
+    });
+
+    it("still rejects a modified message and a modified S", () => {
+        const seed = randomBytes(32);
+        const { scalar } = deriveSecretKey(seed);
+        const A = generatePublicKey(scalar);
+        const m = Buffer.from("original");
+        const { encodedR, S } = sign(seed, m);
+
+        expect(verify(A, Buffer.from("altered"), encodeSignature_EDDSA(encodedR, S))).toBe(false);
+        expect(verify(A, m, encodeSignature_EDDSA(encodedR, (S + 1n) % L))).toBe(false);
+    });
+
+    it("still rejects S >= L", () => {
+        const seed = randomBytes(32);
+        const { scalar } = deriveSecretKey(seed);
+        const A = generatePublicKey(scalar);
+        const m = Buffer.from("original");
+        const { encodedR, S } = sign(seed, m);
+
+        expect(verify(A, m, encodeSignature_EDDSA(encodedR, S + L))).toBe(false);
+    });
 });
