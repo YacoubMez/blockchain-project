@@ -43,7 +43,7 @@ The point of the project is to understand how digital signatures actually work, 
 ### Install, build, run
 
 ```bash
-git clone <url-of-this-repository>
+git clone https://github.com/YacoubMez/blockchain-project.git
 cd blockchain-project
 
 npm install        # installs TypeScript, Vitest and the Node typings
