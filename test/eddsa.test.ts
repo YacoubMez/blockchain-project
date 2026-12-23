@@ -193,6 +193,7 @@ describe("Ed25519 signature formula tests", () => {
     });
 
     it("should calculate S = (r + k*a) mod L", () => {
+        
         const r = 10n;
         const k = 20n;
         const a = 30n;

@@ -76,8 +76,7 @@ export class Chain {
             return false;
         }
 
-        // Replay protection: a transaction that was already accepted (or is out of order)
-        // carries an old nonce and is refused.
+        
         if (transaction.nonce !== this.getNextNonce(transaction.from)) {
             console.log("Invalid transaction nonce (replay or out of order)");
             return false;

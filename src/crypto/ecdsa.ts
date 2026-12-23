@@ -94,6 +94,7 @@ function sign(message: string, privateKey: bigint) {
 
     // Low-s rule (BIP 62 / BIP 146): (r, s) and (r, n - s) are both mathematically valid
     // because x(-R) = x(R). We always output the smaller one, and verify() refuses the other.
+
     if (s > order / 2n) {
         s = order - s;
     }
@@ -129,6 +130,7 @@ function verify(message: string , signature: Buffer , publicKey: Buffer): boolea
     }
 
     // Low-s rule: reject the malleable twin (r, n - s) of a canonical signature
+    
     if (s > order / 2n) {
         return false;
     }

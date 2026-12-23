@@ -85,6 +85,7 @@ function scalarMultiply(k: bigint, P: Point): Point {
 }
 
 /**
+ * 
  * Montgomery ladder, for SECRET scalars (private key, nonce).
  *
  * Double-and-add does an addition only for the bits equal to 1, so its running time
@@ -101,6 +102,7 @@ function scalarMultiply(k: bigint, P: Point): Point {
  * Limits: this removes the dependence on the number of 1 bits, which we measured.
  * It is NOT truly constant-time: BigInt multiplication and our modInverse (Euclid)
  * still take a data-dependent time, and the ternary below is a branch.
+ * 
  */
 function scalarMultiplyLadder(k: bigint, P: Point): Point {
     if (k < 0n) {

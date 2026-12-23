@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
-
 import {
     deriveSecretKey,
     encodeSignature_EDDSA,
@@ -21,6 +20,7 @@ interface Vector {
     message: Buffer;
     signature: Buffer;
 }
+
 
 const vectors: Vector[] = [
     {
@@ -105,28 +105,33 @@ describe("RFC 8032 section 7.1: Ed25519 test vectors", () => {
         describe(v.name, () => {
 
             it("derives the public key from the secret key", () => {
+                
                 const { scalar } = deriveSecretKey(v.secretKey);
 
                 expect(generatePublicKey(scalar).equals(v.publicKey)).toBe(true);
             });
 
             it("produces exactly the signature of the RFC", () => {
+
                 const { encodedR, S } = sign(v.secretKey, v.message);
 
                 expect(encodeSignature_EDDSA(encodedR, S).equals(v.signature)).toBe(true);
             });
 
             it("verifies the signature of the RFC", () => {
+
                 expect(verify(v.publicKey, v.message, v.signature)).toBe(true);
             });
 
             it("rejects the signature when one bit of the message changes", () => {
+
                 const altered = Buffer.concat([v.message, Buffer.from([0x01])]);
 
                 expect(verify(v.publicKey, altered, v.signature)).toBe(false);
             });
 
             it("rejects the signature when one bit of S changes", () => {
+
                 const altered = Buffer.from(v.signature);
                 altered[40]! ^= 0x01;
 

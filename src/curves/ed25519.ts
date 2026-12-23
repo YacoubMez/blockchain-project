@@ -74,15 +74,17 @@ function scalarMultiply(k: bigint, P: Point): Point {
 
 
 /**
+ 
  * Montgomery ladder, for SECRET scalars (the clamped key a, the nonce r).
  * One addition and one doubling for every bit, over a fixed number of 256 bits.
  * Same limits as the secp256k1 version: it removes the dependence on the number
  * of 1 bits, but BigInt and modInverse are still not constant-time.
  *
  * Unlike secp256k1 we do not add a multiple of the group order to the scalar:
- * the point may have a small-order component, and then [k + L]P differs from [k]P.
  * The Edwards law is complete, so the identity (0, 1) needs no special case.
+ 
  */
+
 function scalarMultiplyLadder(k: bigint, P: Point): Point {
     if (k < 0n) {
         throw new Error("Negative scalar");
