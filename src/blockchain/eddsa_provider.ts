@@ -1,4 +1,3 @@
-
 import { randomBytes } from "node:crypto";
 import {
     deriveSecretKey,
@@ -8,7 +7,7 @@ import {
 } from "../crypto/eddsa";
 
 import {
-    scalarMultiply,
+    scalarMultiplyLadder,
 } from "../curves/ed25519";
 
 import { base_B } from "../curves/ed25519_parameter";
@@ -24,7 +23,7 @@ export class EdDSAProvider implements CryptoProvider {
 
         const { scalar } = deriveSecretKey(privateKey);
 
-        const publicPoint = scalarMultiply(scalar, base_B);
+        const publicPoint = scalarMultiplyLadder(scalar, base_B);
 
         const publicKey = encodePoint_EDDSA(publicPoint);
 

@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { randomBytes } from "node:crypto";
 import { base_G, order, Point } from "../curves/secp256k1_parameter";
 import { mod, modInverse } from "../math/modular";
-import { isOnCurve, pointAdd, scalarMultiply } from "../curves/secp256k1";
+import { isOnCurve, pointAdd, scalarMultiply, scalarMultiplyLadder } from "../curves/secp256k1";
 import { decodePublicKeyPoint_ECDSA } from "../curves/shared_utility";
+import { generateNonceRFC6979 } from "./rfc6979";
 
 type Signature = {
     r: bigint;
@@ -24,7 +25,7 @@ function generatePublicKey(privateKey: bigint): Point {
     if (privateKey <= 0n || privateKey >= order) throw new Error("Invalid private key");
     
 
-    return scalarMultiply(privateKey, base_G);
+    return scalarMultiplyLadder(privateKey, base_G);
 }
 
 
@@ -63,9 +64,16 @@ function sign(message: string, privateKey: bigint) {
 
     const z = hashMessage(message);
 
-    const k = generateNonce(order);
+    // Deterministic nonce (RFC 6979): derived from the private key and the message hash.
+    // generateNonce(order) (random) is kept above but is no longer used by sign().
+    const k = generateNonceRFC6979(
+        order,
+        privateKey,
+        createHash("sha256").update(message).digest()
+    );
 
-    const R = scalarMultiply(k, base_G);
+    // k is secret: use the ladder, not double-and-add
+    const R = scalarMultiplyLadder(k, base_G);
 
     if (R === null) {
         throw new Error("Invalid nonce");
@@ -79,10 +87,17 @@ function sign(message: string, privateKey: bigint) {
 
     const kInverse = modInverse(k, order);
 
-    const s = mod(
+    let s = mod(
         kInverse * (z + r * privateKey),
         order
     );
+
+    // Low-s rule (BIP 62 / BIP 146): (r, s) and (r, n - s) are both mathematically valid
+    // because x(-R) = x(R). We always output the smaller one, and verify() refuses the other.
+
+    if (s > order / 2n) {
+        s = order - s;
+    }
 
     if (s === 0n) {
         throw new Error("Invalid signature: s is zero");
@@ -111,6 +126,12 @@ function verify(message: string , signature: Buffer , publicKey: Buffer): boolea
     const publicKeyPoint: Point = decodePublicKeyPoint_ECDSA(publicKey);
 
     if (r <= 0n || r >= order || s <= 0n || s >= order) {
+        return false;
+    }
+
+    // Low-s rule: reject the malleable twin (r, n - s) of a canonical signature
+    
+    if (s > order / 2n) {
         return false;
     }
 

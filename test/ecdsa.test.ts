@@ -55,11 +55,16 @@ describe("secp256k1 tests", () => {
 describe("ECDSA signature tests", () => {
 
     const privateKey = 12345n;
+
     const publicPoint = generatePublicKey(privateKey);
+
     const publicKey = encodePublicKeyPoint_ECDSA(publicPoint);
+
     const message = "Hello Blockchain";
 
+
     it("should generate a valid signature", () => {
+
         const signature = sign(message, privateKey);
 
         expect(signature.r).toBeGreaterThan(0n);
@@ -70,6 +75,7 @@ describe("ECDSA signature tests", () => {
     });
 
     it("should verify a valid signature", () => {
+
         const signature = sign(message, privateKey);
         const encodedSignature = encodeSignature_ECDSA(signature.r, signature.s);
 
@@ -77,6 +83,7 @@ describe("ECDSA signature tests", () => {
     });
 
     it("should reject a modified message", () => {
+
         const signature = sign(message, privateKey);
         const encodedSignature = encodeSignature_ECDSA(signature.r, signature.s);
 
@@ -84,6 +91,7 @@ describe("ECDSA signature tests", () => {
     });
 
     it("should reject a modified signature", () => {
+
         const signature = sign(message, privateKey);
 
         const modifiedSignature = {
@@ -100,18 +108,21 @@ describe("ECDSA signature tests", () => {
     });
 
     it("should reject a signature with r = 0", () => {
+
         const signature = encodeSignature_ECDSA(0n, 1n);
 
         expect(verify(message, signature, publicKey)).toBe(false);
     });
 
     it("should reject a signature with s = n", () => {
+        
         const signature = encodeSignature_ECDSA(1n, order);
 
         expect(verify(message, signature, publicKey)).toBe(false);
     });
 
     it("should reject a signature with the wrong public key", () => {
+
         const signature = sign(message, privateKey);
         const encodedSignature = encodeSignature_ECDSA(signature.r, signature.s);
 

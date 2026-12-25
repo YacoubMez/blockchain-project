@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { pointAdd, scalarMultiply } from "../curves/ed25519";
+import { pointAdd, scalarMultiply, scalarMultiplyLadder } from "../curves/ed25519";
 import { base_B, L } from "../curves/ed25519_parameter";
 import { decodePoint_EDDSA, encodePoint_EDDSA, fromLittleEndian, Point, toLittleEndian } from "../curves/shared_utility";
 import { mod } from "../math/modular";
@@ -17,7 +17,7 @@ function generateNonce(prefix: Buffer, message: Buffer): bigint {
 }
 
 function generateR(r: bigint): Point {
-    return scalarMultiply(r, base_B);
+    return scalarMultiplyLadder(r, base_B);
 }
 
 function generateChallenge(encodedR: Buffer,encodedA: Buffer, message: Buffer): bigint {
@@ -67,7 +67,7 @@ function deriveSecretKey(seed: Buffer): {scalar: bigint ; prefix: Buffer} {
 }
 
 function generatePublicKey(a: bigint): Buffer {
-    const A = scalarMultiply(a, base_B);
+    const A = scalarMultiplyLadder(a, base_B);
     return encodePoint_EDDSA(A);
 }
 
@@ -79,12 +79,15 @@ function sign(seed: Buffer, message: Buffer) {
     const { scalar: a, prefix } = deriveSecretKey(seed);
 
 
-    const A = scalarMultiply(a, base_B);
+    // a and r are secret scalars: ladder
+    const A = scalarMultiplyLadder(a, base_B);
+
     const encodedA = encodePoint_EDDSA(A);
 
     const r = generateNonce(prefix, message);
 
-    const R = scalarMultiply(r, base_B);
+    const R = scalarMultiplyLadder(r, base_B);
+    
     const encodedR = encodePoint_EDDSA(R);
 
     const k = generateChallenge(encodedR, encodedA, message);
@@ -121,11 +124,16 @@ function verify(publicKey: Buffer,message: Buffer,signature: Buffer): boolean {
         return false;
     }
 
+    const eightA = scalarMultiply(8n, A);
+    if (eightA !== null && eightA.x === 0n && eightA.y === 1n) {
+        return false;
+    }
+
     const k = generateChallenge(encodedR, publicKey, message);
 
-    const left = scalarMultiply(S, base_B);
+    const left = scalarMultiply(8n * S, base_B);
 
-    const right = pointAdd(R,scalarMultiply(k, A));
+    const right = scalarMultiply(8n, pointAdd(R, scalarMultiply(k, A)));
 
     return (
         left !== null &&
