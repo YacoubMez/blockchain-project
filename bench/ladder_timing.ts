@@ -26,19 +26,8 @@ function scalarWithWeight(hw: number): bigint {
 
 const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
-function time(f: (k: bigint) => unknown, hw: number, reps: number): number {
-    const samples: number[] = [];
-    for (let i = 0; i < reps; i++) {
-        const k = scalarWithWeight(hw);
-        const t0 = performance.now();
-        f(k);
-        samples.push(performance.now() - t0);
-    }
-    return median(samples);
-}
-
 const weights = [1, 32, 64, 128, 192, 255];
-const reps = 40;
+const reps = 50;
 const out: Record<string, Record<string, number[]>> = {};
 
 for (const [curve, plain, ladder, P] of [
@@ -48,15 +37,33 @@ for (const [curve, plain, ladder, P] of [
     // warm-up
     for (let i = 0; i < 5; i++) { plain(scalarWithWeight(128), P as any); ladder(scalarWithWeight(128), P as any); }
 
-    const a = weights.map(w => time(k => plain(k, P as any), w, reps));
-    const b = weights.map(w => time(k => ladder(k, P as any), w, reps));
-    out[curve] = { doubleAndAdd: a, ladder: b };
+    // Les mesures sont ENTRELACÉES (un tour = un essai pour chaque poids et chaque méthode) :
+    // une dérive lente de la machine (fréquence, voisins) touche alors tous les poids de la même façon.
+    const a: number[][] = weights.map(() => []);
+    const b: number[][] = weights.map(() => []);
+
+    for (let round = 0; round < reps; round++) {
+        weights.forEach((w, i) => {
+            const k = scalarWithWeight(w);
+            let t0 = performance.now();
+            plain(k, P as any);
+            a[i]!.push(performance.now() - t0);
+
+            t0 = performance.now();
+            ladder(k, P as any);
+            b[i]!.push(performance.now() - t0);
+        });
+    }
+
+    const da = a.map(median);
+    const lb = b.map(median);
+    out[curve] = { doubleAndAdd: da, ladder: lb };
 
     console.log(`\n${curve}   (median of ${reps} runs, ms)`);
     console.log("Hamming weight        " + weights.map(w => String(w).padStart(7)).join(""));
-    console.log("double-and-add        " + a.map(x => x.toFixed(2).padStart(7)).join(""));
-    console.log("ladder                " + b.map(x => x.toFixed(2).padStart(7)).join(""));
-    console.log(`slowest / fastest:    double-and-add x${(Math.max(...a) / Math.min(...a)).toFixed(2)}   ladder x${(Math.max(...b) / Math.min(...b)).toFixed(2)}`);
+    console.log("double-and-add        " + da.map(x => x.toFixed(2).padStart(7)).join(""));
+    console.log("ladder                " + lb.map(x => x.toFixed(2).padStart(7)).join(""));
+    console.log(`slowest / fastest:    double-and-add x${(Math.max(...da) / Math.min(...da)).toFixed(2)}   ladder x${(Math.max(...lb) / Math.min(...lb)).toFixed(2)}`);
 }
 
 console.log("\n" + JSON.stringify({ weights, ...out }));
